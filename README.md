@@ -528,8 +528,8 @@ dtype, a wrong shape, an out-of-range assignment, an out-of-range code, a
 non-finite centroid, a missing file and a `params.json` that disagrees with the
 arrays.
 
-The converter reads numpy tables, not another tool's index file. A reader for
-a specific format (for example a faiss index) is still open.
+The converter reads numpy tables, not another tool's index file; the Roadmap
+explains why a reader for a specific format is out of scope.
 
 ## Phase 1 design decisions
 
@@ -624,10 +624,11 @@ numpy-only job); `index_train` covers it, and the acceptance holds it to
 byte-level determinism and re-derivable tables at 20k and at Phase 3's 1M
 corpus. The converter is `scripts/import_bundle.py`: it moves a bundle's
 tables to and from numpy, and the acceptance requires the round trip to be
-byte-identical. That is the supported import path. A reader for another
-tool's index file is out of scope: those files are written by that tool's own
-serialization code, not by a published format the engine could hold to the
-same exactness rule.
+byte-identical. That is the supported import path: a tool with its own index
+can export the four tables with its own API and import them. A reader for
+another tool's index file is out of scope: those files are written by that
+tool's own serialization code, not by a published format the engine could
+hold to the same exactness rule.
 
 ## License
 
