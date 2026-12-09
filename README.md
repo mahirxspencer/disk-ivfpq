@@ -441,6 +441,25 @@ workers and a 1.95 MB cache (an order below the 35.37 MB index); it is
 bit-identical on all six identity keys with positive evictions on both
 backends.
 
+### The runner at 1M (one run on this laptop)
+
+The same runner on the Phase 3 corpus (1M x 128, nprobe 8, 4 workers, 20 MiB
+for the two disk rows and 1024 MB for the exact row). One run; QPS and
+latencies move with the host and the page cache.
+
+| mode | recall | QPS | p50 ms | p99 ms | peak RSS MB | bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| exact FP32 | 1.000000 | 11.6 | 85.257 | 102.274 | 495.37 | 512,118,400 read |
+| `mmap` | 0.244000 | 332.5 | 10.970 | 23.859 | 11.09 | 225,771,520 mapped |
+| `pread` + LRU | 0.244000 | 3896.8 | 0.833 | 3.029 | 15.54 | 53,240,220 read |
+
+`pread` served about 336 times the exact scan's QPS at 0.244 recall, inside
+16 MB of RSS. `mmap` was slower here for the reason the 100k run shows: it
+maps the padded, 64 KiB-rounded block extent (225 MB over the run) and
+remaps a view per fill, while `pread` reads only the logical codes and ids
+(53 MB) into a pooled slot. The two disk rows still agree on all six identity
+keys (`compare.identity=1`), and the exact row is perfect (`compare.ok=1`).
+
 ## Trainer measured and design
 
 `scripts/train_check.sh` (`make checktrain`) is the trainer's acceptance. On
