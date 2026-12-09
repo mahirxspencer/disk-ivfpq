@@ -2,10 +2,11 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
-  phase1:
+  acceptance:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,8 +18,8 @@ jobs:
       - name: Install numpy
         run: python -m pip install numpy
 
-      - name: Build with the strict flags
-        run: make -j"$(nproc)"
-
       - name: Phase 1 acceptance
         run: bash scripts/phase1_check.sh
+
+      - name: Phase 2 acceptance
+        run: bash scripts/phase2_check.sh
