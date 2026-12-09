@@ -324,9 +324,8 @@ at an exhaustive scan (see "Trainer measured and design").
 
 In this sample `mmap` is slower than `pread` at 1M because every miss maps
 and unmaps a view pair; the two remain identical, and the exact baseline's
-494 MB peak shows
-what the budget is protecting. The latest per-run counters and QPS are in
-`build/phase3_summary.txt`.
+494 MB peak in that run shows what the budget is protecting. The latest
+per-run counters and QPS are in `build/phase3_summary.txt`.
 
 The recall ceiling is the codes, not the search: exhaustive ADC (nprobe = nlist)
 reaches 0.698, so nprobe 16-256 are within noise and buy latency, not recall.
@@ -443,22 +442,26 @@ backends.
 
 ### The runner at 1M (one run on this laptop)
 
-The same runner on the Phase 3 corpus (1M x 128, nprobe 8, 4 workers, 20 MiB
-for the two disk rows and 1024 MB for the exact row). One run; QPS and
-latencies move with the host and the page cache.
+The same runner on the Phase 3 corpus (1M x 128, nprobe 8, 4 workers,
+20 MiB for the two disk rows and 1024 MB for the exact row). The exact row
+is the single-threaded baseline and loads the whole 512 MB corpus; the disk
+rows search the 35.37 MB index. One run: the same 100k exact row measured
+69-121 QPS across runs, so QPS and latencies move with the host and the page
+cache.
 
-| mode | recall | QPS | p50 ms | p99 ms | peak RSS MB | bytes |
-| --- | --- | --- | --- | --- | --- | --- |
-| exact FP32 | 1.000000 | 11.6 | 85.257 | 102.274 | 495.37 | 512,118,400 read |
-| `mmap` | 0.244000 | 332.5 | 10.970 | 23.859 | 11.09 | 225,771,520 mapped |
-| `pread` + LRU | 0.244000 | 3896.8 | 0.833 | 3.029 | 15.54 | 53,240,220 read |
+| mode | recall | QPS | p50 ms | p99 ms | peak RSS MB | bytes (read / mapped) | evictions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| exact FP32 | 1.000000 | 11.6 | 85.257 | 102.274 | 495.37 | 512,118,400 read | 0 |
+| `mmap` | 0.244000 | 332.5 | 10.970 | 23.859 | 11.09 | 225,771,520 mapped | 2388 |
+| `pread` + LRU | 0.244000 | 3896.8 | 0.833 | 3.029 | 15.54 | 53,240,220 read | 876 |
 
 `pread` served about 336 times the exact scan's QPS at 0.244 recall, inside
 16 MB of RSS. `mmap` was slower here for the reason the 100k run shows: it
-maps the padded, 64 KiB-rounded block extent (225 MB over the run) and
-remaps a view per fill, while `pread` reads only the logical codes and ids
-(53 MB) into a pooled slot. The two disk rows still agree on all six identity
-keys (`compare.identity=1`), and the exact row is perfect (`compare.ok=1`).
+maps the padded, 64 KiB-rounded block extent and remaps a view per fill, so
+it churned through more evictions than `pread`, which copies only the logical
+codes and ids into a pooled slot. The two disk rows still agree on all six
+identity keys (`compare.identity=1`), and the exact row is perfect
+(`compare.ok=1`).
 
 ## Trainer measured and design
 
