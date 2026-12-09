@@ -624,7 +624,10 @@ numpy-only job); `index_train` covers it, and the acceptance holds it to
 byte-level determinism and re-derivable tables at 20k and at Phase 3's 1M
 corpus. The converter is `scripts/import_bundle.py`: it moves a bundle's
 tables to and from numpy, and the acceptance requires the round trip to be
-byte-identical. A reader for another tool's index file is still open.
+byte-identical. That is the supported import path. A reader for another
+tool's index file is out of scope: those files are written by that tool's own
+serialization code, not by a published format the engine could hold to the
+same exactness rule.
 
 ## License
 
