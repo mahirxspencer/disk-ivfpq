@@ -1,8 +1,11 @@
 # disk-ivfpq
 
-Disk-backed IVF-PQ approximate nearest-neighbour search in C++20, sized so that
-millions of high-dimensional embeddings can be searched inside a fixed RSS budget
-(e.g. 256 MB) on machines without much RAM.
+Disk-backed IVF-PQ approximate nearest-neighbour search in C++20, sized so
+that millions of high-dimensional embeddings can be searched inside a fixed
+RSS budget (e.g. 256 MB) on machines without much RAM.
+
+At 1M x 128 the packed index is 35.4 MB, and the Phase 3 tier searches it
+inside a 20 MiB budget.
 
 **Status: all four phases are implemented — scaffold, oracle generator, the
 exact FP32 baseline, the cluster-major packer, in-memory IVF-PQ search with
@@ -88,13 +91,14 @@ page-aligned layout and its values in Python, runs the exact baseline and the
 ADC search over an `nprobe` sweep, and recomputes ADC in numpy with the same
 FP32 accumulation order and `(dist2, id)` tie-break as the C++ LUT and scan.
 The C++ recall must equal that numpy oracle at **every** swept `nprobe` (so a
-wrong number at one operating point cannot hide behind correct endpoints), and at the first swept `nprobe >= nlist` it must equal the exhaustive
-ceiling exactly. The whole
-acceptance then repeats on a sparse shape (1000 vectors into 256 lists), where
-a posting list holds fewer than `k` candidates and the scorer must report only
-retained slots. Poisoned indexes (premature or non-page-aligned block, a length
-that breaks the canonical offsets, unsorted ids, an id at or above `ntotal`, a
-NaN codebook, and an out-of-range code when `kpq < 256`) and an impossible
+wrong number at one operating point cannot hide behind correct endpoints),
+and at the first swept `nprobe >= nlist` it must equal the exhaustive ceiling
+exactly. The whole acceptance then repeats on a sparse shape (1000 vectors
+into 256 lists), where a posting list holds fewer than `k` candidates and the
+scorer must report only retained slots. Poisoned indexes (premature or
+non-page-aligned block, a length that breaks the canonical offsets, unsorted
+ids, an id at or above `ntotal`, a NaN codebook, and an out-of-range code when
+`kpq < 256`) and an impossible
 budget must be rejected.
 
 `scripts/train_check.sh` (or `make checktrain`) trains the fixed 20k x 128
@@ -143,10 +147,14 @@ bash scripts/train_check.sh                      # or: make checktrain
 a usage, load, or budget error.
 
 On Windows there is no WSL here (nested virtualisation is unavailable), so the
-POSIX build runs under MSYS2: `pacman -S gcc make` in an MSYS2 shell, then `make`
-there. The resulting binary links the MSYS2 runtime (`cygwin1.dll`), so it must be
-run from an MSYS2 shell (or with `.../msys64/usr/bin` on `PATH`), not from Git
-Bash. A Linux machine needs none of this.
+POSIX build runs under MSYS2: `pacman -S gcc make` in an MSYS2 shell, then
+`make` there. The resulting binary links the MSYS2 runtime (`cygwin1.dll`),
+so it must be run from an MSYS2 shell (or with `.../msys64/usr/bin` on
+`PATH`), not from Git Bash. A Linux machine needs none of this.
+
+The Windows Python install ships `python.exe`, not `python3`, so when
+`python3` is not on `PATH` run the acceptance scripts as
+`PYTHON=python bash scripts/phase1_check.sh`.
 
 Useful generator shapes: `--dim 768 --m 32` for 768-dim embeddings,
 `--vectors 1000000 --nlist 1024` for the Phase 3 scale test. `--nlist` and
@@ -241,12 +249,12 @@ page plus 4 MiB (12 MiB on this host) and so leaves a cache smaller than the
 payload on purpose: the resident high-water page after the fixed payload, the
 structure and the queries is 7-9 MB on this host (it includes the runtime
 baseline), the margin is 3 MiB plus every worker's LUT, centroid accumulator
-row, top-k sets and stack, and the remainder is the cache (about 1-2 MB here). That cache is
-evictable bytes: while a block is referenced its two windows may map over it
-by at most a pair plus 256 KiB (inside the margin), which the measured peak
-includes. The tier computes that budget from the run's own
-`budget.resident_mb`, so a host whose runtime baseline differs does not fail a
-correct engine; and the printed plan adds up,
+row, top-k sets and stack, and the remainder is the cache (about 1-2 MB
+here). That cache is evictable bytes: while a block is referenced its two
+windows may map over it by at most a pair plus 256 KiB (inside the margin),
+which the measured peak includes. The tier computes that budget from the
+run's own `budget.resident_mb`, so a host whose runtime baseline differs does
+not fail a correct engine; and the printed plan adds up,
 `budget.resident_mb + budget.margin_mb + budget.cache_mb = budget.mb` in bytes.
 Both disk backends stay bit-identical to the resident path on all six
 identity keys (mean/min recall, perfect queries, the per-query hit checksum, the
@@ -491,10 +499,10 @@ the Phase 1 baseline.
 
 - **The reference is exact and single-threaded.** `baseline_scan` loads the
   whole FP32 set, scans every vector for every query and reports Recall@10,
-  QPS, P50/P99 and peak RSS. It is the correctness oracle for Phases 2–4, so its
-  arithmetic is kept reproducible: one FP32 accumulator, sequential over the
-  dimension, and the generator computes ground truth with `np.cumsum` in the same
-  order, so `scan.max_abs_dist_err` is exactly 0.
+  QPS, P50/P99 and peak RSS. It is the correctness oracle for Phases 2–4, so
+  its arithmetic is kept reproducible: one FP32 accumulator, sequential over the
+  dimension, and the generator computes ground truth with `np.cumsum` in the
+  same order, so `scan.max_abs_dist_err` is exactly 0.
 - **Determinism everywhere.** Seeded numpy generator; k-means++ with a seeded
   RNG; deterministic empty-cluster reseeding (farthest current points, stable
   order); tie-breaking by `(dist2, id)` in both languages.
