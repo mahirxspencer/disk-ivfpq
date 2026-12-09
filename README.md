@@ -1,5 +1,7 @@
 # disk-ivfpq
 
+[![CI](https://github.com/mahirxspencer/disk-ivfpq/actions/workflows/ci.yml/badge.svg)](https://github.com/mahirxspencer/disk-ivfpq/actions/workflows/ci.yml)
+
 Disk-backed IVF-PQ approximate nearest-neighbour search in C++20, sized so
 that millions of high-dimensional embeddings can be searched inside a fixed
 RSS budget (e.g. 256 MB) on machines without much RAM.
