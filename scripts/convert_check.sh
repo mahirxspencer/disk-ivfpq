@@ -95,12 +95,19 @@ echo "== pack both bundles =="
 ./build/index_pack --train "$TMP_DIR/imported.ivfpq" --out "$TMP_DIR/b.ivfpq" > "$TMP_DIR/pack_b.txt"
 check_same_bytes "$TMP_DIR/a.ivfpq" "$TMP_DIR/b.ivfpq"
 
-echo "== search the imported bundle =="
-./build/ivfpq_search --index "$TMP_DIR/b.ivfpq" --queries "$DATA_DIR/queries.vset" \
-  --gt "$DATA_DIR/groundtruth.igt" --nprobe 4 --k "$K" --ram-budget-mb 64 \
-  > "$TMP_DIR/search.txt"
-grep -q '^search.mean_recall=' "$TMP_DIR/search.txt"
-echo "search: $(grep '^search.mean_recall=' "$TMP_DIR/search.txt")"
+echo "== search both bundles =="
+for name in a b; do
+  ./build/ivfpq_search --index "$TMP_DIR/$name.ivfpq" --queries "$DATA_DIR/queries.vset" \
+    --gt "$DATA_DIR/groundtruth.igt" --nprobe 4 --k "$K" --ram-budget-mb 64 \
+    > "$TMP_DIR/search_$name.txt"
+done
+recall_a=$(grep '^search.mean_recall=' "$TMP_DIR/search_a.txt")
+recall_b=$(grep '^search.mean_recall=' "$TMP_DIR/search_b.txt")
+if [ -z "$recall_a" ] || [ "$recall_a" != "$recall_b" ]; then
+  echo "FAIL: recall differs: '$recall_a' vs '$recall_b'" >&2
+  exit 1
+fi
+echo "search: $recall_b (same as the original)"
 
 echo "== import without params.json =="
 cp -r "$TMP_DIR/tables" "$TMP_DIR/noparams"
@@ -157,6 +164,15 @@ os.remove(os.path.join(d, "codes.npy"))
 d = fresh("params")
 with open(os.path.join(d, "params.json"), "w", encoding="utf-8") as handle:
     handle.write('{"dim": 999, "m": 8, "kpq": 64, "dsub": 4, "nlist": 16, "ntotal": 2000}')
+
+d = fresh("params_partial")
+with open(os.path.join(d, "params.json"), "w", encoding="utf-8") as handle:
+    handle.write('{"dim": 32, "m": 8, "kpq": 64, "dsub": 4, "ntotal": 2000}')
+
+d = fresh("params_metric")
+with open(os.path.join(d, "params.json"), "w", encoding="utf-8") as handle:
+    handle.write('{"metric": "ip", "dim": 32, "m": 8, "kpq": 64, "dsub": 4, '
+                 '"nlist": 16, "ntotal": 2000}')
 PY
 
 expect_refusal dtype "expected float32"
@@ -166,5 +182,27 @@ expect_refusal code "kpq is"
 expect_refusal finite "non-finite"
 expect_refusal missing "missing"
 expect_refusal params "dim is 999"
+expect_refusal params_partial "missing 'nlist'"
+expect_refusal params_metric "not 'l2_squared'"
+
+echo "== bad bundle header =="
+cp "$DATA_DIR/train.ivfpq" "$TMP_DIR/bad_offset.ivfpq"
+"$PYTHON_BIN" - "$TMP_DIR/bad_offset.ivfpq" <<'PY'
+import struct
+import sys
+
+with open(sys.argv[1], "r+b") as handle:
+    handle.seek(64 + 32)  # the first section's offset field
+    handle.write(struct.pack("<Q", 0))
+PY
+status=0
+"$PYTHON_BIN" scripts/import_bundle.py export --bundle "$TMP_DIR/bad_offset.ivfpq" \
+  --out-dir "$TMP_DIR/bad_offset_tables" > "$TMP_DIR/refuse_offset.txt" 2>&1 || status=$?
+if [ "$status" -ne 2 ] || ! grep -q "outside the file" "$TMP_DIR/refuse_offset.txt"; then
+  echo "FAIL: a section offset of 0 was not refused" >&2
+  cat "$TMP_DIR/refuse_offset.txt" >&2
+  exit 1
+fi
+echo "refused offset 0: $(head -1 "$TMP_DIR/refuse_offset.txt")"
 
 echo "== converter acceptance: PASS =="

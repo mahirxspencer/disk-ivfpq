@@ -27,8 +27,8 @@ numpy, so tables trained by another tool can be packed and searched.
   `/proc/self/status` for the measured budget.
 - A CPU with AVX2 (the flags require `-mavx2`).
 - GNU `make`, or CMake >= 3.20.
-- `python3` with `numpy` for `scripts/gen_data.py` and the acceptance script
-  only; the engine itself never links Python.
+- `python3` with `numpy` for `scripts/gen_data.py`, the acceptance scripts and
+  the converter; the engine itself never links Python.
 
 This tree was built and run here with GCC 16.2.0 on MSYS2/Cygwin (x86-64 AVX2),
 with both `make` and CMake. The engine is plain C++20 plus POSIX, so a
@@ -146,6 +146,7 @@ Every measured number lands in `build/phase4_summary.txt`.
 ```sh
 bash scripts/phase1_check.sh                     # or: make check
 bash scripts/train_check.sh                      # or: make checktrain
+bash scripts/convert_check.sh                    # or: make checkconvert
 ```
 
 `baseline_scan` exits `0` when Recall@k is 1.0, `1` when it is not, and `2` on

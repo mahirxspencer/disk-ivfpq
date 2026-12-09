@@ -82,9 +82,11 @@ def read_bundle(path: str):
             name, section_kind, flags, offset, nbytes, rows, cols = \
                 gen_data.SECTION_DESC.unpack_from(table, index * 64)
             name = name.split(b"\0", 1)[0].decode("ascii", "replace")
+            if name == "":
+                fail(f"'{path}': section {index} has an empty name")
             if flags != 0:
                 fail(f"'{path}': section '{name}' has flags {flags}")
-            if offset % PAGE != 0 or offset + nbytes > size or nbytes == 0:
+            if offset < PAGE or offset % PAGE != 0 or offset + nbytes > size or nbytes == 0:
                 fail(f"'{path}': section '{name}' extent is outside the file")
             if name in sections:
                 fail(f"'{path}': section '{name}' appears twice")
@@ -215,10 +217,15 @@ def cmd_import(args) -> int:
             fail(f"'{params_path}': {exc}")
         if not isinstance(params, dict):
             fail(f"'{params_path}': expected a JSON object")
+        for key in ("dim", "m", "kpq", "dsub", "nlist", "ntotal"):
+            if key not in params:
+                fail(f"'{params_path}': missing '{key}'")
         for key, value in (("dim", dim), ("m", m), ("kpq", kpq), ("dsub", dsub),
                            ("nlist", nlist), ("ntotal", ntotal)):
-            if key in params and params[key] != value:
+            if params[key] != value:
                 fail(f"'{params_path}': {key} is {params[key]}, tables say {value}")
+        if params.get("metric", "l2_squared") != "l2_squared":
+            fail(f"'{params_path}': metric {params['metric']!r} is not 'l2_squared'")
         if params.get("codes_layout", CODES_LAYOUT) != CODES_LAYOUT:
             fail(f"'{params_path}': codes_layout {params['codes_layout']!r} is not "
                  f"{CODES_LAYOUT!r}")
