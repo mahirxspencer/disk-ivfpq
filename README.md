@@ -17,6 +17,9 @@ three-way benchmark runner (exact FP32 / `mmap` / `pread` + LRU), and a C++
 trainer (`index_train`) that turns an arbitrary corpus into a train bundle,
 accepted at 20k and at the Phase 3 1M corpus.**
 
+A converter (`scripts/import_bundle.py`) moves a bundle's tables to and from
+numpy, so tables trained by another tool can be packed and searched.
+
 ## Requirements
 
 - Linux (or a POSIX environment such as MSYS2/Cygwin) with `g++ >= 11`,
@@ -204,6 +207,8 @@ scripts/
   train_check.sh      Trainer acceptance: determinism, exact re-derivation,
                       recall floors and refusals, at 20k and at 1M when its
                       data exists
+  import_bundle.py    train bundle <-> numpy tables (the converter)
+  convert_check.sh    Converter acceptance: round trip, pack, search, refusals
 docs/FORMAT.md        binary format specification
 ```
 
@@ -497,6 +502,34 @@ PQ k-means scratches, and the empty-cluster order) plus 16 MB of loader; a
 corpus that cannot fit is refused from the header before it is read, like
 the Phase 1 baseline.
 
+## Converter
+
+`scripts/import_bundle.py` moves a train bundle's tables to and from numpy, so
+tables trained by another tool can be packed and searched. `export` writes
+`centroids.npy` (float32, `nlist x dim`), `codebook.npy` (float32,
+`m*kpq x dsub`), `assignments.npy` (uint32, `ntotal`), `codes.npy` (uint8,
+`ntotal x m`) and `params.json`; `import` reads the same names and writes the
+bundle. The import validates every shape and value the C++ loader checks
+(dtypes, `dim % m`, `kpq` in 1..256, assignments below `nlist`, codes below
+`kpq`, finite centroids and codebook), so a table set either matches
+`docs/FORMAT.md` or is refused with the reason.
+
+```sh
+python3 scripts/import_bundle.py export --bundle data/phase1/train.ivfpq --out-dir tables
+python3 scripts/import_bundle.py import --out tables/train.ivfpq --tables tables
+```
+
+`scripts/convert_check.sh` (`make checkconvert`) is its acceptance: it exports
+a bundle, imports it back, and requires the imported bundle to be
+byte-identical; it packs both and requires identical index bytes, searches the
+imported one, imports a table set with no `params.json`, and refuses a wrong
+dtype, a wrong shape, an out-of-range assignment, an out-of-range code, a
+non-finite centroid, a missing file and a `params.json` that disagrees with the
+arrays.
+
+The converter reads numpy tables, not another tool's index file. A reader for
+a specific format (for example a faiss index) is still open.
+
 ## Phase 1 design decisions
 
 - **The reference is exact and single-threaded.** `baseline_scan` loads the
@@ -588,7 +621,9 @@ Recall@10, P50/P99 latency, peak RSS and bytes read.
 The trainer was the other open item (training used to be the generator's
 numpy-only job); `index_train` covers it, and the acceptance holds it to
 byte-level determinism and re-derivable tables at 20k and at Phase 3's 1M
-corpus. Still unstarted: a converter for bundles trained by other tools.
+corpus. The converter is `scripts/import_bundle.py`: it moves a bundle's
+tables to and from numpy, and the acceptance requires the round trip to be
+byte-identical. A reader for another tool's index file is still open.
 
 ## License
 

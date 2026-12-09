@@ -153,8 +153,9 @@ a hard error with the section name in the message. A train bundle passed to
 
 ## 4. Train bundle — `train.ivfpq` (kind 0)
 
-Emitted by `scripts/gen_data.py`, verified by `baseline_scan --train`. This is
-the input to Phase 2's packer, not a searchable index.
+Emitted by `scripts/gen_data.py` or `scripts/import_bundle.py`, verified by
+`baseline_scan --train`. This is the input to Phase 2's packer, not a
+searchable index.
 
 | section | kind | rows | cols | payload |
 | --- | --- | --- | --- | --- |

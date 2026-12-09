@@ -12,7 +12,9 @@
 # 1M tier),
 # `make check4` runs the Phase 4 SIMD/threads/runner acceptance,
 # `make checktrain` runs the trainer's acceptance (BIG_TRAIN=1 requires its
-# 1M corpus tier, BIG_TRAIN=0 skips it; it is on when data/phase3 exists).
+# 1M corpus tier, BIG_TRAIN=0 skips it; it is on when data/phase3 exists),
+# `make checkconvert` runs the converter acceptance (numpy tables -> train
+# bundle and back).
 
 CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O3 -g -Wall -Wextra -Werror -mavx2 -fno-exceptions -fno-rtti -fno-omit-frame-pointer -pthread
@@ -42,7 +44,7 @@ GEN_KPQ       ?= 256
 GEN_ARGS      := --out $(DATA_DIR) --vectors $(GEN_VECTORS) --dim $(GEN_DIM) \
                   --queries $(GEN_QUERIES) --nlist $(GEN_NLIST) --m $(GEN_M) --kpq $(GEN_KPQ)
 
-.PHONY: all clean check check1 check2 check3 check4 checktrain data pack baseline search
+.PHONY: all clean check check1 check2 check3 check4 checktrain checkconvert data pack baseline search
 
 all: $(TOOL_BINS)
 
@@ -102,6 +104,9 @@ check4:
 
 checktrain:
 	bash scripts/train_check.sh
+
+checkconvert:
+	bash scripts/convert_check.sh
 
 clean:
 	rm -rf $(BUILD)

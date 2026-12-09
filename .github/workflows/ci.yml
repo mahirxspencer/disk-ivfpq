@@ -23,3 +23,6 @@ jobs:
 
       - name: Phase 2 acceptance
         run: bash scripts/phase2_check.sh
+
+      - name: Converter acceptance
+        run: bash scripts/convert_check.sh
