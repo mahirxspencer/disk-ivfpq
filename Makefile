@@ -14,7 +14,9 @@
 # `make checktrain` runs the trainer's acceptance (BIG_TRAIN=1 requires its
 # 1M corpus tier, BIG_TRAIN=0 skips it; it is on when data/phase3 exists),
 # `make checkconvert` runs the converter acceptance (numpy tables -> train
-# bundle and back).
+# bundle and back),
+# `make checkreal` runs the real-corpus acceptance when data/real is prepared
+# (VIBE embeddings; see the README).
 
 CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O3 -g -Wall -Wextra -Werror -mavx2 -fno-exceptions -fno-rtti -fno-omit-frame-pointer -pthread
@@ -44,7 +46,7 @@ GEN_KPQ       ?= 256
 GEN_ARGS      := --out $(DATA_DIR) --vectors $(GEN_VECTORS) --dim $(GEN_DIM) \
                   --queries $(GEN_QUERIES) --nlist $(GEN_NLIST) --m $(GEN_M) --kpq $(GEN_KPQ)
 
-.PHONY: all clean check check1 check2 check3 check4 checktrain checkconvert data pack baseline search
+.PHONY: all clean check check1 check2 check3 check4 checktrain checkconvert checkreal data pack baseline search
 
 all: $(TOOL_BINS)
 
@@ -107,6 +109,9 @@ checktrain:
 
 checkconvert:
 	bash scripts/convert_check.sh
+
+checkreal:
+	bash scripts/real_check.sh
 
 clean:
 	rm -rf $(BUILD)

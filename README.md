@@ -7,7 +7,9 @@ that millions of high-dimensional embeddings can be searched inside a fixed
 RSS budget (e.g. 256 MB) on machines without much RAM.
 
 At 1M x 128 the packed index is 35.4 MB, and the Phase 3 tier searches it
-inside a 20 MiB budget.
+inside a 20 MiB budget. At 677,305 x 384 real text chunks the packed index is
+49.39 MB, and the same 20 MiB budget reaches 0.4825 Recall@10 at 3290 QPS
+(section "Real corpus").
 
 **Status: all four phases are implemented — scaffold, oracle generator, the
 exact FP32 baseline, the cluster-major packer, in-memory IVF-PQ search with
@@ -15,7 +17,8 @@ asymmetric distance computation, the out-of-core `pread` + LRU and `mmap`
 backends, AVX2 kernels with a query-worker pool over one pinned cache, the
 three-way benchmark runner (exact FP32 / `mmap` / `pread` + LRU), and a C++
 trainer (`index_train`) that turns an arbitrary corpus into a train bundle,
-accepted at 20k and at the Phase 3 1M corpus.**
+accepted at 20k and at the Phase 3 1M corpus. A real-corpus tier runs the same
+tools on 677k VIBE text embeddings (section "Real corpus").**
 
 A converter (`scripts/import_bundle.py`) moves a bundle's tables to and from
 numpy, so tables trained by another tool can be packed and searched.
@@ -28,7 +31,8 @@ numpy, so tables trained by another tool can be packed and searched.
 - A CPU with AVX2 (the flags require `-mavx2`).
 - GNU `make`, or CMake >= 3.20.
 - `python3` with `numpy` for `scripts/gen_data.py`, the acceptance scripts and
-  the converter; the engine itself never links Python.
+  the converter; `h5py` for `scripts/import_vibe.py` (data preparation only —
+  the engine itself never links Python).
 
 This tree was built and run here with GCC 16.2.0 on MSYS2/Cygwin (x86-64 AVX2),
 with both `make` and CMake. The engine is plain C++20 plus POSIX, so a
@@ -210,6 +214,9 @@ scripts/
                       data exists
   import_bundle.py    train bundle <-> numpy tables (the converter)
   convert_check.sh    Converter acceptance: round trip, pack, search, refusals
+  fetch_vibe.sh       download one VIBE embedding dataset
+  import_vibe.py      VIBE HDF5 -> vectors, queries, exact ground truth
+  real_check.sh       real-corpus acceptance
 docs/FORMAT.md        binary format specification
 ```
 
@@ -553,6 +560,82 @@ arrays.
 The converter reads numpy tables, not another tool's index file; the Roadmap
 explains why a reader for a specific format is out of scope.
 
+## Real corpus (VIBE embeddings)
+
+The synthetic corpora make every number checkable, but recall on synthetic data
+says little about real embeddings. This tier uses one public VIBE dataset,
+`yahoo-minilm-384-normalized`: 677,305 Yahoo Answers text chunks embedded with
+MiniLM at 384 dimensions, plus 1,000 test queries. Its rows are unit length, so
+squared-L2 ranking is cosine ranking. It is the fit-sized text set: the 1.34M x
+768 arXiv file needs 4.1 GB for the FP32 exact row and does not fit this host's
+8 GB next to the trainer. `h5py` is needed by the importer only; the engine
+never links Python.
+
+```sh
+bash scripts/fetch_vibe.sh        # 1.04 GB; a no-op when already complete
+python3 scripts/import_vibe.py \
+  --hdf5 data/real/vibe/yahoo-minilm-384-normalized.hdf5 --out data/real
+./build/index_train --vectors data/real/vectors.vset --out data/real/train.ivfpq \
+  --nlist 1024 --m 32 --kpq 256 --seed 11 --ram-budget-mb 2048
+PYTHON=python bash scripts/real_check.sh        # or: make checkreal
+```
+
+`import_vibe.py` writes the `.vset`/`.igt` files with the generator's own
+writers. Its exact Top-10 uses the scan's arithmetic (sequential FP32 `cumsum`
+over the dimension) in 32,768-row blocks, so the 1.04 GB corpus is never copied
+whole; this file took 17 minutes. The importer also cross-checks against VIBE's
+own cosine Top-10: 99.95% of those ids are ours here, and the rest are
+float-ordered near-ties. The trainer held the 992 MiB corpus and planned
+1085.79 MB (992.15 MB payload, 77.64 MB workspace, 16 MB loader);
+`--ram-budget-mb 2048` accepted it, and 15 IVF passes plus 320 PQ passes took
+124.6 minutes.
+
+The exact baseline reports Recall@10 = 1.000000 and `scan.max_abs_dist_err = 0`
+(2.4 QPS, 425.7 ms p50, 998.02 MB peak in its gate run): the ground truth is
+the engine's own arithmetic on real rows, not a third party's distances. The
+runner's exact child measured 3.9 QPS in the table below; QPS moves with the
+page cache.
+
+`scripts/real_check.sh` (`make checkreal`) is the acceptance: the exact
+baseline must be perfect with a zero distance error; the resident, `pread` and
+`mmap` backends must agree on the six identity keys at nprobe 8 and 16 with
+four workers; a budget of the measured resident page plus 8 MiB must evict
+(misses and evictions positive) and keep peak RSS inside it; and the runner
+must report `compare.identity=1` and `compare.ok=1`. In this run the measured
+page was 10.96 MB, so the tier ran at 19 MiB: `pread` evicted 1,359 blocks at
+14.59 MB peak and `mmap` 2,981 at 11.79 MB.
+
+One run of the three-way runner at nprobe 8, four workers, a 20 MiB disk
+budget and a 2048 MB exact budget:
+
+| mode | recall | QPS | p50 ms | p99 ms | peak RSS MB | bytes (read / mapped) | evictions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| exact FP32 | 1.000000 | 3.9 | 255.917 | 293.062 | 998.17 | 1,040,663,680 read | 0 |
+| `mmap` | 0.482500 | 257.8 | 13.842 | 33.575 | 11.91 | 225,771,520 mapped | 2908 |
+| `pread` + LRU | 0.482500 | 3290.1 | 1.060 | 2.409 | 15.32 | 35,324,424 read | 1303 |
+
+`pread` served 843.6 times the exact scan's QPS at 0.4825 Recall@10 inside
+15.32 MB of RSS, against the exact row's 998.17 MB: the exact row reads the
+whole 1.04 GB corpus, the disk rows search the 49.39 MB packed index. That
+index is 2.4 times the 20 MiB budget, so both caches evict. `mmap` moved
+225.8 MB for the same answers because it maps whole 64 KiB windows; `pread`
+copied 35.3 MB into its slots, and the two still agree on every identity key.
+
+The nprobe sweep (`pread`, 20 MiB) shows where the recall comes from:
+
+| nprobe | recall | QPS | p50 ms | p99 ms | scanned per query | peak RSS MB | evictions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0.330000 | 11704.7 | 0.335 | 0.634 | 0.11% | 14.54 | 80 |
+| 8 | 0.482500 | 3419.5 | 1.018 | 2.703 | 0.82% | 15.36 | 1299 |
+| 32 | 0.514500 | 955.7 | 3.960 | 10.131 | 3.21% | 15.70 | 5423 |
+| 128 | 0.526500 | 266.7 | 14.665 | 22.486 | 12.58% | 15.97 | 21815 |
+| 1024 | 0.527500 | 35.9 | 111.065 | 125.744 | 100% | 16.11 | 179110 |
+
+The ceiling is 0.5275 for 32-byte codes on this data. nprobe 8 reaches 91% of
+it while scanning 0.82% of the rows; nprobe 32 reaches 97.5% at 3.2%, and a
+full scan adds 0.013 recall for 27 times the query time. As in the synthetic
+tier, the codes are the ceiling, not the list count.
+
 ## Phase 1 design decisions
 
 - **The reference is exact and single-threaded.** `baseline_scan` loads the
@@ -651,6 +734,11 @@ can export the four tables with its own API and import them. A reader for
 another tool's index file is out of scope: those files are written by that
 tool's own serialization code, not by a published format the engine could
 hold to the same exactness rule.
+
+The real-corpus tier (section "Real corpus") is one public VIBE dataset, not a
+hybrid search engine: BM25 + RRF fusion and an HNSW baseline are out of scope,
+because they measure another system's ranking and graph search, not this
+engine's out-of-core exactness.
 
 ## License
 

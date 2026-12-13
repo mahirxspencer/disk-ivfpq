@@ -301,23 +301,48 @@ def encode_codes(x, codebook):
 # ---------------------------------------------------------------------------
 # Exact ground truth
 # ---------------------------------------------------------------------------
-def exact_topk(vectors, queries, k):
+def exact_topk(vectors, queries, k, row_chunk=None):
+    """Exact Top-k by squared L2, in the scan's arithmetic.
+
+    `row_chunk` bounds the corpus block held per distance computation, so a
+    corpus larger than RAM can be scanned without a full `vectors - query`
+    array. Chunking over rows does not change a row's sum: every distance is
+    still `cumsum(...)[-1]` over the dimension, in FP32 and in order. The
+    per-chunk top-k is sufficient for the global one, and the chunks are
+    concatenated in ascending id order, so the final stable argsort keeps
+    exactly the global `(dist2, id)` order. The default (None) is one block,
+    the Phase 1 path.
+    """
     nq = queries.shape[0]
     n = vectors.shape[0]
+    if row_chunk is None or row_chunk <= 0:
+        row_chunk = n
     ids = np.empty((nq, k), dtype=np.uint32)
     dists = np.empty((nq, k), dtype=np.float32)
     for qi in range(nq):
-        diff = vectors - queries[qi]
-        squares = diff * diff
-        # cumsum is sequential per row, matching the C++ `acc += diff * diff`.
-        d2 = np.cumsum(squares, axis=1, dtype=np.float32)[:, -1]
-        del diff, squares
-        # Stable argsort keeps index order among equal distances, i.e. exactly
-        # the (dist2, id) order the C++ top-k keeps. argpartition would pick
-        # an arbitrary subset when the k-th distance ties.
-        order = np.argsort(d2, kind="stable")[:k]
-        ids[qi] = order.astype(np.uint32)
-        dists[qi] = d2[order]
+        query = queries[qi]
+        candidate_ids = []
+        candidate_dists = []
+        for start in range(0, n, row_chunk):
+            stop = min(n, start + row_chunk)
+            diff = vectors[start:stop] - query
+            squares = diff * diff
+            # cumsum is sequential per row, matching the C++ `acc += diff * diff`.
+            d2 = np.cumsum(squares, axis=1, dtype=np.float32)[:, -1]
+            del diff, squares
+            # Stable argsort keeps index order among equal distances, i.e.
+            # exactly the (dist2, id) order the C++ top-k keeps.
+            order = np.argsort(d2, kind="stable")[:k]
+            candidate_ids.append((order + start).astype(np.uint32))
+            candidate_dists.append(d2[order])
+        chunk_ids = np.concatenate(candidate_ids)
+        chunk_dists = np.concatenate(candidate_dists)
+        # The chunks arrive in ascending id order, so this one stable sort is
+        # the global (dist2, id) order. argpartition would pick an arbitrary
+        # subset when the k-th distance ties.
+        order = np.argsort(chunk_dists, kind="stable")[:k]
+        ids[qi] = chunk_ids[order]
+        dists[qi] = chunk_dists[order]
     return ids, dists
 
 
