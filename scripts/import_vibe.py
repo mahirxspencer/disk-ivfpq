@@ -107,6 +107,10 @@ def main(argv) -> int:
     if train.ndim != 2 or test.ndim != 2:
         fail("expected 2-D train/test datasets")
     ntotal, dim = train.shape
+    if dim == 0:
+        fail(f"'{args.hdf5}': train has zero dimensions")
+    if not 1 <= ntotal < (1 << 32):
+        fail(f"'{args.hdf5}': {ntotal} rows is outside 1..2^32-1 (ids are uint32)")
     if test.shape[1] != dim:
         fail(f"train dim {dim} != test dim {test.shape[1]}")
     declared = int(attrs.get("dimension", dim))

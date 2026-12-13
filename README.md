@@ -8,8 +8,8 @@ RSS budget (e.g. 256 MB) on machines without much RAM.
 
 At 1M x 128 the packed index is 35.4 MB, and the Phase 3 tier searches it
 inside a 20 MiB budget. At 677,305 x 384 real text chunks the packed index is
-49.39 MB, and the same 20 MiB budget reaches 0.4825 Recall@10 at 3290 QPS
-(section "Real corpus").
+49.39 MB, and the same 20 MiB budget reaches 0.4825 Recall@10 at 3290 QPS in
+one run on this host (section "Real corpus").
 
 **Status: all four phases are implemented — scaffold, oracle generator, the
 exact FP32 baseline, the cluster-major packer, in-memory IVF-PQ search with
@@ -565,10 +565,11 @@ explains why a reader for a specific format is out of scope.
 The synthetic corpora make every number checkable, but recall on synthetic data
 says little about real embeddings. This tier uses one public VIBE dataset,
 `yahoo-minilm-384-normalized`: 677,305 Yahoo Answers text chunks embedded with
-MiniLM at 384 dimensions, plus 1,000 test queries. Its rows are unit length, so
-squared-L2 ranking is cosine ranking. It is the fit-sized text set: the 1.34M x
-768 arXiv file needs 4.1 GB for the FP32 exact row and does not fit this host's
-8 GB next to the trainer. `h5py` is needed by the importer only; the engine
+MiniLM at 384 dimensions, plus 1,000 test queries, of which the tier uses the
+first 200 (the importer default). Its rows are unit length, so squared-L2
+ranking is cosine ranking. It is the fit-sized text set: the 1.34M x 768 arXiv
+file (`scripts/fetch_vibe.sh arxiv-nomic-768-normalized`) needs 4.1 GB for the
+FP32 exact row and does not fit this host's 8 GB next to the trainer. `h5py` is needed by the importer only; the engine
 never links Python.
 
 ```sh
@@ -582,10 +583,11 @@ PYTHON=python bash scripts/real_check.sh        # or: make checkreal
 
 `import_vibe.py` writes the `.vset`/`.igt` files with the generator's own
 writers. Its exact Top-10 uses the scan's arithmetic (sequential FP32 `cumsum`
-over the dimension) in 32,768-row blocks, so the 1.04 GB corpus is never copied
-whole; this file took 17 minutes. The importer also cross-checks against VIBE's
-own cosine Top-10: 99.95% of those ids are ours here, and the rest are
-float-ordered near-ties. The trainer held the 992 MiB corpus and planned
+over the dimension) in 32,768-row blocks, so the ground-truth pass never builds
+a full corpus-minus-query array (the importer still holds the one payload it
+writes); this file took 17 minutes. The importer also cross-checks against
+VIBE's own cosine Top-10: 1,999 of the 2,000 ids are ours, and one id differs
+between the two lists. The trainer held the 992 MiB corpus and planned
 1085.79 MB (992.15 MB payload, 77.64 MB workspace, 16 MB loader);
 `--ram-budget-mb 2048` accepted it, and 15 IVF passes plus 320 PQ passes took
 124.6 minutes.
@@ -602,8 +604,8 @@ baseline must be perfect with a zero distance error; the resident, `pread` and
 four workers; a budget of the measured resident page plus 8 MiB must evict
 (misses and evictions positive) and keep peak RSS inside it; and the runner
 must report `compare.identity=1` and `compare.ok=1`. In this run the measured
-page was 10.96 MB, so the tier ran at 19 MiB: `pread` evicted 1,359 blocks at
-14.59 MB peak and `mmap` 2,981 at 11.79 MB.
+page was 10.96 MB, so the tier ran at 19 MiB; both caches evicted and stayed
+inside the budget, and the latest counters are in `build/real_summary.txt`.
 
 One run of the three-way runner at nprobe 8, four workers, a 20 MiB disk
 budget and a 2048 MB exact budget:

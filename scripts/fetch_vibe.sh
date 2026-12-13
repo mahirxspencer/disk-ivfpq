@@ -30,6 +30,12 @@ else
   curl -L --fail --retry 3 -C - -o "$TARGET" "$URL"
 fi
 
+HAVE=$(wc -c < "$TARGET")
+if [ -n "$EXPECTED" ] && [ "$HAVE" != "$EXPECTED" ]; then
+  echo "FAIL: $TARGET is $HAVE bytes, the server says $EXPECTED"
+  exit 1
+fi
+
 magic=$(head -c 8 "$TARGET" | od -An -tx1 | tr -d ' \n')
 if [ "$magic" != "894844460d0a1a0a" ]; then
   echo "FAIL: $TARGET does not start with the HDF5 magic (got '$magic')"

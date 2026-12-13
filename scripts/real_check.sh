@@ -159,18 +159,17 @@ search() {
 for nprobe in "$NPROBE" "$NPROBE2"; do
   search resident "$nprobe" "$WIDE_BUDGET_MB" "$TMP_DIR/resident-$nprobe.txt"
 done
-# The disk path prints the measured resident page; a resident run does not. A
-# wide-budget pread run both reports it and must hold the whole index without
-# evicting, which is this tier's "the cache is big enough" case.
+# The disk path prints the measured resident page; a resident run does not. Use
+# a wide-budget pread run for that measurement. It must fit, but it is not
+# asserted to hold the whole index: a host with a large runtime baseline could
+# evict at 256 MiB, and the tight tier below is this script's eviction case.
 search pread "$NPROBE" "$WIDE_BUDGET_MB" "$TMP_DIR/pread-wide.txt"
 grep -q "^budget.fits=1$" "$TMP_DIR/pread-wide.txt" ||
   fail "pread refused the ${WIDE_BUDGET_MB} MiB wide budget"
-grep -q "^cache.evictions=0$" "$TMP_DIR/pread-wide.txt" ||
-  fail "pread evicted at ${WIDE_BUDGET_MB} MiB: the cache should hold the whole index"
 resident=$(grep '^budget.resident_mb=' "$TMP_DIR/pread-wide.txt" | cut -d= -f2)
 # 4 MiB on top of the measured page leaves almost nothing after the 3 MiB
-# margin and four workers' LUTs; 8 MiB leaves a cache an order below the
-# 28 MB index, which is what the eviction tier is for.
+# margin and four workers' LUTs; 8 MiB leaves a cache far below the packed
+# index, which is what the eviction tier is for.
 TIGHT=$(awk -v r="$resident" 'BEGIN { v = r + 8.0; print (v == int(v)) ? int(v) : int(v) + 1 }')
 echo "resident page ${resident} MB -> the tight budget is ${TIGHT} MiB"
 
