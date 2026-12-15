@@ -157,7 +157,7 @@ Every measured number lands in `build/phase4_summary.txt`.
 
 `scripts/topk_check.sh` (or `make checktopk`, which `make check` also runs)
 runs `ivfpq_topk` over five queries and requires 500 TSV rows, ranks 1..100
-in order, non-decreasing ADC distance, exact distances that match a numpy
+in order, non-decreasing ADC distance, exact distances within 2e-6 of a numpy
 recomputation, and the first 64 ids of every query to equal `ivfpq_search`'s
 own `search.retained_checksum` at k=64. That last check is the point: the
 tool asks for a deeper top-k than any benchmark tool, and the engine sizes a
@@ -692,9 +692,9 @@ tier, the codes are the ceiling, not the list count.
   the loader recomputes every offset from the lengths, so a corrupted table is
   rejected instead of read out of bounds. The index format is the contract.
 - **Validation precedes the budget, which precedes the payload.**
-  `ivfpq_search` validates the index structure (header, cluster layout) in
-  bounded reads, decides the budget from the container table and the
-  `.vset`/`.igt` headers, and only then reads the payload once. Only the 4 KB
+  `ivfpq_search` validates the index structure (header, cluster layout)
+  first, decides the budget from the container table and the `.vset`/`.igt`
+  headers, and only then reads the payload once. Only the 4 KB
   header and the 4 KB cluster index (256 lists) are read twice; no payload
   byte is read twice, and nothing is allocated before the budget passes.
 - **One owner per cross-check.** `baseline_scan` and `ivfpq_search` load their
@@ -727,8 +727,9 @@ tier, the codes are the ceiling, not the list count.
   `pread` copy into a pooled slot, or a mapping of the block extent). Each
   lane pins at most one block pair, eviction skips pinned blocks, and the
   budget plans for `threads` pairs plus the workers' 256 KiB stacks, so the
-  cache is correct under concurrency rather than per thread. Validation is per
-  fill, so a poisoned block is rejected by whichever worker fills it first.
+  cache is correct under concurrency rather than per thread. Validation runs
+  once per cluster on its first fill, so a poisoned block is rejected by
+  whichever worker fills it first.
 - **CPU time for kernels, wall time for threads.** The kernels are compared on
   process CPU time per query, which descheduling and a shared host cannot
   inflate; the workers are compared on wall time, because a pool divides wall
