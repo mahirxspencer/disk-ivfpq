@@ -86,6 +86,14 @@ python3 scripts/gen_data.py --out data/phase1 --vectors 100000 --dim 128
   --vectors data/phase1/vectors.vset \
   --queries data/phase1/queries.vset --gt data/phase1/groundtruth.igt \
   --nprobe 8 --k 10 --threads 4 --ram-budget-mb 256 --exact-budget-mb 256
+
+# Up to 100 rows behind one query, with both distances: `adc_dist` is what
+# the index ranked by, `exact_dist` is the true FP32 distance to the same id.
+# A rank-fusion demo reads this table to explain the order of its results.
+./build/ivfpq_topk --index data/phase1/index.ivfpq \
+  --vectors data/phase1/vectors.vset \
+  --queries data/phase1/queries.vset \
+  --k 100 --nprobe 8 --limit-queries 5
 ```
 
 `scripts/phase1_check.sh` runs all of it: build, generate, verify the manifest
@@ -147,6 +155,18 @@ and four workers' wall time below 0.75x of one worker's. The 1M tier (when
 its data exists) requires one and four workers to agree on both backends.
 Every measured number lands in `build/phase4_summary.txt`.
 
+`scripts/topk_check.sh` (or `make checktopk`, which `make check` also runs)
+runs `ivfpq_topk` over five queries and requires 500 TSV rows, ranks 1..100
+in order, non-decreasing ADC distance, exact distances that match a numpy
+recomputation, and the first 64 ids of every query to equal `ivfpq_search`'s
+own `search.retained_checksum` at k=64. That last check is the point: the
+tool asks for a deeper top-k than any benchmark tool, and the engine sizes a
+workspace from its own capacity, so the acceptance proves the deeper path
+ranks exactly like the production one. A second, 1k-vector run with
+`--nprobe 1` requires fewer than 100 rows per query and a matching
+`topk.short_queries`. It also rejects k=0, k=101, nprobe=0 and an unknown
+flag.
+
 ```sh
 bash scripts/phase1_check.sh                     # or: make check
 bash scripts/train_check.sh                      # or: make checktrain
@@ -201,6 +221,7 @@ tools/
   index_train.cpp     FP32 corpus -> train bundle (deterministic trainer)
   ivfpq_search.cpp    ADC benchmark: resident, pread and mmap backends
   ivfpq_compare.cpp   exact / mmap / pread as three children, one table
+  ivfpq_topk.cpp      top-k rows per query (up to 100): ADC and exact distance
 scripts/
   gen_data.py         oracle generator (numpy only)
   phase1_check.sh     Phase 1 acceptance
@@ -214,6 +235,8 @@ scripts/
                       data exists
   import_bundle.py    train bundle <-> numpy tables (the converter)
   convert_check.sh    Converter acceptance: round trip, pack, search, refusals
+  topk_check.sh       ivfpq_topk acceptance: the 100-row table, its identity
+                      with the production top 64, and short-list reporting
   fetch_vibe.sh       download one VIBE embedding dataset
   import_vibe.py      VIBE HDF5 -> vectors, queries, exact ground truth
   real_check.sh       real-corpus acceptance

@@ -43,7 +43,7 @@ target_compile_options(ivfpq_core PUBLIC
 find_package(Threads REQUIRED)
 target_link_libraries(ivfpq_core PUBLIC Threads::Threads)
 
-foreach(TOOL baseline_scan index_pack index_train ivfpq_search ivfpq_compare)
+foreach(TOOL baseline_scan index_pack index_train ivfpq_search ivfpq_compare ivfpq_topk)
   add_executable(${TOOL} tools/${TOOL}.cpp)
   target_link_libraries(${TOOL} PRIVATE ivfpq_core)
 endforeach()

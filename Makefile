@@ -5,7 +5,7 @@
 #   -std=c++20 -O3 -Wall -Wextra -Werror -mavx2 -fno-exceptions -fno-rtti
 # Phase 4 adds -pthread (the query worker pool); it does not relax any flag.
 #
-# `make` builds ./build/{baseline_scan,index_pack,index_train,ivfpq_search,ivfpq_compare};
+# `make` builds ./build/{baseline_scan,index_pack,index_train,ivfpq_search,ivfpq_compare,ivfpq_topk};
 # `make check` runs the Phase 2 acceptance (which includes the Phase 1 baseline),
 # `make check1` runs the Phase 1 acceptance alone,
 # `make check3` runs the Phase 3 out-of-core acceptance (BIG_GEN=1 adds the
@@ -16,7 +16,9 @@
 # `make checkconvert` runs the converter acceptance (numpy tables -> train
 # bundle and back),
 # `make checkreal` runs the real-corpus acceptance when data/real is prepared
-# (VIBE embeddings; see the README).
+# (VIBE embeddings; see the README),
+# `make checktopk` runs the ivfpq_topk acceptance (the 100-row distance table
+# and its identity with the production top 64; also part of `make check`).
 
 CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O3 -g -Wall -Wextra -Werror -mavx2 -fno-exceptions -fno-rtti -fno-omit-frame-pointer -pthread
@@ -28,7 +30,7 @@ LDFLAGS  ?=
 LDLIBS   ?=
 
 BUILD      := build
-TOOLS      := baseline_scan index_pack index_train ivfpq_search ivfpq_compare
+TOOLS      := baseline_scan index_pack index_train ivfpq_search ivfpq_compare ivfpq_topk
 TOOL_BINS  := $(addprefix $(BUILD)/,$(TOOLS))
 SRCS       := $(wildcard src/*.cpp)
 OBJS       := $(patsubst src/%.cpp,$(BUILD)/obj/%.o,$(SRCS))
@@ -46,7 +48,7 @@ GEN_KPQ       ?= 256
 GEN_ARGS      := --out $(DATA_DIR) --vectors $(GEN_VECTORS) --dim $(GEN_DIM) \
                   --queries $(GEN_QUERIES) --nlist $(GEN_NLIST) --m $(GEN_M) --kpq $(GEN_KPQ)
 
-.PHONY: all clean check check1 check2 check3 check4 checktrain checkconvert checkreal data pack baseline search
+.PHONY: all clean check check1 check2 check3 check4 checktrain checkconvert checkreal checktopk data pack baseline search
 
 all: $(TOOL_BINS)
 
@@ -63,6 +65,9 @@ $(BUILD)/ivfpq_search: $(BUILD)/obj/tools/ivfpq_search.o $(OBJS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 $(BUILD)/ivfpq_compare: $(BUILD)/obj/tools/ivfpq_compare.o $(OBJS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+$(BUILD)/ivfpq_topk: $(BUILD)/obj/tools/ivfpq_topk.o $(OBJS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 $(BUILD)/obj/%.o: src/%.cpp | $(BUILD)/obj
@@ -90,7 +95,7 @@ search: all
 	  --queries $(DATA_DIR)/queries.vset --gt $(DATA_DIR)/groundtruth.igt \
 	  --nprobe 8 --k 10 --ram-budget-mb 256
 
-check: check2
+check: check2 checktopk
 
 check1:
 	bash scripts/phase1_check.sh
@@ -112,6 +117,9 @@ checkconvert:
 
 checkreal:
 	bash scripts/real_check.sh
+
+checktopk:
+	bash scripts/topk_check.sh
 
 clean:
 	rm -rf $(BUILD)

@@ -235,8 +235,11 @@ bool search_query_avx2(ClusterSource& source, const float* query,
 
 bool prepare_search(const ClusterSource& source, const SearchConfig& config,
                     SearchWorkspace* workspace, char* err, size_t err_cap) noexcept {
-  if (config.k == 0 || config.k > kMaxTopK) {
-    set_error(err, err_cap, "--k must be in 1..%u", kMaxTopK);
+  // The depth is the workspace's own capacity: the CLI parsers cap the
+  // benchmark at kMaxTopK, and a deeper caller states its depth by allocating a
+  // deeper top-k set.
+  if (config.k == 0) {
+    set_error(err, err_cap, "--k must be >= 1");
     return false;
   }
   const uint32_t probes = effective_nprobe(source, config);
